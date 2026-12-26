@@ -26,6 +26,13 @@ export interface DoorUser {
     username: string;
 }
 
+/** One tab on the shared rail, as an app sends it: where it opens in the app (one plain word), its name, its tooltip. */
+export interface RailTab {
+    path: string;
+    label: string;
+    title?: string;
+}
+
 const DAY = 86_400_000;
 export const SESSION_IDLE_MS = 30 * DAY;
 const TOUCH_EVERY_MS = 60 * 60_000;
@@ -155,10 +162,37 @@ export class Door {
         return apps === '*' || apps.includes(app);
     }
 
-    /** Sets a login's apps (the `bassapps apps` command); false when there's no such login. */
+    /** Sets a login's apps (the `bassapps apps` command); false when there's no such login. The tabs of an app it may no longer use go. */
     setApps(username: string, apps: '*' | string[]): boolean {
         const value = apps === '*' ? '*' : [...new Set(apps.map(a => a.trim()).filter(Boolean))].join(',');
-        return Number(this.db.prepare('UPDATE users SET apps = ? WHERE username = ?').run(value, username.trim()).changes) > 0;
+        const user = this.user(username);
+        if (!user) return false;
+        this.db.prepare('UPDATE users SET apps = ? WHERE id = ?').run(value, user.id);
+        for (const { app } of this.db.prepare('SELECT app FROM rail_tabs WHERE user_id = ?').all(user.id) as { app: string }[]) {
+            if (!this.mayUse(user.id, app)) this.db.prepare('DELETE FROM rail_tabs WHERE user_id = ? AND app = ?').run(user.id, app);
+        }
+        return true;
+    }
+
+    // ---- the shared rail: each login's tabs in each app (contract v2)
+
+    /** Replaces an app's tabs for a login. 'no-user' / 'no-access' when it can't keep them. */
+    setRail(username: string, app: string, tabs: RailTab[]): 'ok' | 'no-user' | 'no-access' {
+        const user = this.user(username);
+        if (!user) return 'no-user';
+        if (!this.mayUse(user.id, app)) return 'no-access';
+        this.db.prepare(`INSERT INTO rail_tabs (user_id, app, tabs, updated_at) VALUES (?, ?, ?, ?)
+            ON CONFLICT (user_id, app) DO UPDATE SET tabs = excluded.tabs, updated_at = excluded.updated_at`)
+            .run(user.id, app, JSON.stringify(tabs), this.iso());
+        return 'ok';
+    }
+
+    /** A login's tabs, by app (only the apps it may use); null when there's no such login. */
+    railOf(username: string): Map<string, RailTab[]> | null {
+        const user = this.user(username);
+        if (!user) return null;
+        const rows = this.db.prepare('SELECT app, tabs FROM rail_tabs WHERE user_id = ?').all(user.id) as { app: string; tabs: string }[];
+        return new Map(rows.filter(r => this.mayUse(user.id, r.app)).map(r => [r.app, JSON.parse(r.tabs) as RailTab[]]));
     }
 
     // ---- the "known computer" mark: <username>.<issued>.<HMAC>, kept a year, survives signing out

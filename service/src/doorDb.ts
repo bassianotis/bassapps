@@ -55,6 +55,14 @@ const MIGRATIONS: string[] = [
      CREATE INDEX sessions_user ON sessions (user_id);`,
     // 2: which apps each login may use: '*' (every app) or a comma list of app ids
     `ALTER TABLE users ADD COLUMN apps TEXT NOT NULL DEFAULT '*';`,
+    // 3: each login's tabs in each app, for the shared rail (contract v2; Tasks repo docs/design/shared-rail-spec.md §5)
+    `CREATE TABLE rail_tabs (
+         user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+         app TEXT NOT NULL,
+         tabs TEXT NOT NULL,
+         updated_at TEXT NOT NULL,
+         PRIMARY KEY (user_id, app)
+     );`,
 ];
 
 export class DoorDb {

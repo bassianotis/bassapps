@@ -5,13 +5,6 @@
 
 :root {
     color-scheme: dark;
-    /* The six interface sizes, size only, as Mail's index.css has them (the shared pieces read them) */
-    --size-caption: 12px;
-    --size-small: 13px;
-    --size-body: 14px;
-    --size-large: 16px;
-    --size-title: 18px;
-    --size-page: 24px;
     --color-bg: #141415;
     --rail-bg: #0f0f10;
     --surface-card: #19191b;
@@ -26,10 +19,9 @@
     --color-action: #cf9f52;
     --color-on-action: #17110a;
     --color-danger: #e0716a;
-    --color-success: #6fb390;
+    --color-success: var(--success);
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
     --dur-fast: 150ms;
-    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
     --mono: ui-monospace, "SF Mono", Menlo, monospace;
 }
 
@@ -45,7 +37,7 @@ body {
 body {
     background: var(--color-bg);
     color: var(--color-text-main);
-    font-family: var(--font);
+    font-family: var(--font-ui);
     font-size: 14px;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;

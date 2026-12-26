@@ -5,8 +5,27 @@
  * Dark only. No theme switch.
  */
 
+/* Public Sans, for every app of the family (owner, 2026-12-23): self-hosted, SIL Open Font License 1.1.
+ * Each app serves the two files at /fonts/ and preloads both in its page's head, so the text never changes font as a
+ * page loads. Two weights cover every one: the 400 file up to 449, the 500 file above, so no browser fakes a bold. */
+@font-face {
+  font-family: "Public Sans";
+  src: url("/fonts/public-sans-latin-400-normal.woff2") format("woff2");
+  font-weight: 1 449;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Public Sans";
+  src: url("/fonts/public-sans-latin-500-normal.woff2") format("woff2");
+  font-weight: 450 1000;
+  font-style: normal;
+  font-display: block;
+}
+
 :root {
   color-scheme: dark;
+  font-synthesis-weight: none;
 
   /* ---------- Primitives ---------- */
   --grey-0: #0f0f10;
@@ -31,7 +50,7 @@
   --amber-ink: #17110a;
   --red-500: #e47a73;
   --red-ink: #1a0d0c;
-  --green-500: #6fb390;
+  --green-500: #53ba88;
 
   /* ---------- Roles: surfaces ---------- */
   --bg-rail: var(--grey-0);
@@ -68,6 +87,7 @@
   --on-danger: var(--red-ink);
   --danger-tint: rgba(228, 122, 115, 0.10);
   --success: var(--green-500);
+  --success-tint: rgba(83, 186, 136, 0.14);
   --focus-ring: var(--amber-500);
 
   /* ---------- Component tokens (only where a component truly differs) ---------- */
@@ -77,11 +97,27 @@
   --paper: #e9e5dd;                  /* designed mail; the sender's colours on top */
 
   /* ---------- Type ---------- */
-  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; /* the system font; the Design trials panel may override it for the owner only */
+  --font-ui: "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --font-letter: var(--font-ui);
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --weight-regular: 400;
   --weight-medium: 500;
+  /* The six interface sizes, size only (the kit's controls use them). The --type-* tokens also set a line
+     height; text that keeps its own line height takes its size from here. */
+  --size-caption: 12px;
+  --size-small: 13px;
+  --size-body: 14px;
+  --size-large: 16px;
+  --size-title: 18px;
+  --size-page: 24px;
+  --size-wordmark: 20px; /* the app name in the top bar only */
+  /* Their line heights, for text that sets its size alone (the same as in --type-*) */
+  --leading-caption: 16px;
+  --leading-small: 18px;
+  --leading-body: 20px;
+  --leading-large: 24px;
+  --leading-title: 24px;
+  --leading-page: 30px;
   --type-caption: 12px/16px var(--font-ui);
   --type-small: 13px/18px var(--font-ui);
   --type-body: 14px/20px var(--font-ui);
@@ -119,6 +155,10 @@
   --row-menu: 32px;
   --row-tree: 52px;
   --rail: 48px;
+  --rail-tab-pad: 24px; /* the shared rail's tabs: this above and below each name, so the names are evenly spaced
+                           whatever their length (owner, 2026-12-06; was "at least 84 high", F6) */
+  --rail-gap: 6px;  /* and this far apart within an app; the spacing scale has no 6 */
+  --rail-group-gap: 20px; /* and this far between apps: the space groups each app's tabs */
   --topbar: 64px;
   --tree-panel: 300px;
   --reading-max: 1000px; /* the reading card and new message */
@@ -159,7 +199,6 @@
   --dur-slow: 350ms;
   --drag-scale: 0.5;
   --drag-opacity: 0.85;
-  --disabled-opacity: 0.4;
 
   /* ---------- Icons ---------- */
   --icon-stroke: 1.5;
@@ -194,7 +233,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
   :root { --motion-move: 0; --drag-scale: 1; }
 }
 
-/* Windows high contrast: keep rings and edges. */
+/* Windows high contrast: keep rings and edges (K9). Shadows and fills don't survive forced colours, so a ring drawn
+   inside as a shadow is an outline there. */
 @media (forced-colors: active) {
   :focus-visible { outline: 2px solid CanvasText; }
+  :root .ring-inset:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
 }

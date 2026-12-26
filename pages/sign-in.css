@@ -58,7 +58,7 @@
 }
 
 .si-banner b {
-    font-weight: 600;
+    font-weight: var(--weight-medium);
 }
 
 .si-s {
@@ -78,7 +78,7 @@
 .si-h {
     margin: 0;
     font-size: var(--size-page);
-    font-weight: 600;
+    font-weight: var(--weight-medium);
     letter-spacing: -0.01em;
 }
 

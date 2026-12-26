@@ -141,22 +141,77 @@ test('door: which apps a login may use', async () => {
 });
 
 /** The sign-in service on a real port, with one app (Mail) listed, talked to as an app does. */
-async function service() {
+async function service(apps = [{ id: 'mail', name: 'Mail', url: 'https://mail.example' }]) {
     const { door } = await setup();
     const secret = crypto.randomBytes(16).toString('hex');
     const notices: { computer: string }[] = [];
     const server = createDoorServer({
-        door, apps: [{ id: 'mail', name: 'Mail', url: 'https://mail.example' }], publicUrl: 'http://door.test', cookieName: 'door', knownCookieName: 'known',
+        door, apps, publicUrl: 'http://door.test', cookieName: 'door', knownCookieName: 'known',
         secureCookies: false, trustProxy: false, internalSecret: secret, notifyNewComputer: async info => { notices.push(info); },
     });
     await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
     const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const post = (path: string, body: unknown, cookie = '') => fetch(origin + path, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin, Cookie: cookie }, body: JSON.stringify(body) });
-    const internal = (path: string, body?: unknown, key = secret) => fetch(origin + path, body === undefined
+    const internal = (path: string, body?: unknown, key = secret, method = 'POST') => fetch(origin + path, body === undefined
         ? { headers: { 'X-Door-Secret': key } }
-        : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Door-Secret': key }, body: JSON.stringify(body) });
+        : { method, headers: { 'Content-Type': 'application/json', 'X-Door-Secret': key }, body: JSON.stringify(body) });
     return { door, origin, post, internal, notices, close: () => server.close() };
 }
+
+test('the shared rail (contract v2): each app keeps a login\'s tabs; every app reads them all, as links', async () => {
+    const f = await service([{ id: 'mail', name: 'Mail', url: 'https://mail.example.test' }, { id: 'tasks', name: 'Calendar', url: 'https://calendar.example.test/' }]);
+    try {
+        const put = (body: unknown, key?: string) => f.internal('/internal/v1/rail', body, key, 'PUT');
+        const read = async (user: string) => (await f.internal(`/internal/v1/rail?user=${user}`)).json();
+        const mailTabs = [{ path: 'a1b2c3d4-0000-4000-8000-000000000001', label: 'pat', title: 'pat@example.test' }, { path: 'co-op', label: 'co-op', title: 'co-op@example.test' }];
+
+        // Before any app sends tabs: every app the login may use, in the family's order, with none
+        assert.deepEqual(await read('owner'), { apps: [
+            { id: 'mail', name: 'Mail', url: 'https://mail.example.test', tabs: [] },
+            { id: 'tasks', name: 'Calendar', url: 'https://calendar.example.test/', tabs: [] },
+        ] });
+        assert.equal((await put({ app: 'mail', user: 'owner', tabs: mailTabs }, 'wrong secret')).status, 403, 'only with the secret');
+        assert.equal((await put({ app: 'mail', user: 'owner', tabs: mailTabs })).status, 200);
+        assert.equal((await put({ app: 'tasks', user: 'OWNER', tabs: [{ path: 'tasks', label: 'Tasks' }, { path: 'week', label: 'Week' }, { path: 'month', label: 'Month' }] })).status, 200, 'the username as any app has it');
+        // The service builds each link from the app's own address and the path
+        assert.deepEqual(await read('owner'), { apps: [
+            { id: 'mail', name: 'Mail', url: 'https://mail.example.test', tabs: [
+                { label: 'pat', title: 'pat@example.test', href: 'https://mail.example.test/a1b2c3d4-0000-4000-8000-000000000001' },
+                { label: 'co-op', title: 'co-op@example.test', href: 'https://mail.example.test/co-op' }] },
+            { id: 'tasks', name: 'Calendar', url: 'https://calendar.example.test/', tabs: [
+                { label: 'Tasks', href: 'https://calendar.example.test/tasks' }, { label: 'Week', href: 'https://calendar.example.test/week' },
+                { label: 'Month', href: 'https://calendar.example.test/month' }] },
+        ] });
+        // Each PUT replaces that app's whole list; twice is harmless
+        await put({ app: 'mail', user: 'owner', tabs: mailTabs.slice(1) });
+        await put({ app: 'mail', user: 'owner', tabs: mailTabs.slice(1) });
+        assert.deepEqual((await read('owner')).apps[0].tabs.map((t: { label: string }) => t.label), ['co-op']);
+
+        // A path is one plain word: anything else refuses the whole list, and the list before stays
+        for (const path of ['a/b', 'a.b', 'Week', 'a?b', '', 'x'.repeat(65), '../x', 'https://evil.example']) {
+            assert.equal((await put({ app: 'mail', user: 'owner', tabs: [{ path: 'ok', label: 'ok' }, { path, label: 'x' }] })).status, 400, JSON.stringify(path));
+        }
+        assert.equal((await put({ app: 'mail', user: 'owner', tabs: [{ path: 'ok', label: ' ' }] })).status, 400, 'a tab needs a name');
+        assert.equal((await put({ app: 'mail', user: 'owner', tabs: 'nope' })).status, 400);
+        assert.equal((await put({ app: 'news', user: 'owner', tabs: [] })).status, 400, 'an app the service does not list');
+        assert.equal((await put({ app: 'mail', user: 'nobody', tabs: [] })).status, 404);
+        assert.deepEqual((await read('owner')).apps[0].tabs.map((t: { label: string }) => t.label), ['co-op'], 'unchanged by the refused lists');
+        assert.equal((await f.internal('/internal/v1/rail?user=nobody')).status, 404);
+
+        // One login's tabs are never shown to another; a login only gets (and can only be given) its apps' tabs
+        await f.door.createUser('guest', 'a guest passphrase');
+        f.door.setApps('guest', ['tasks']);
+        assert.equal((await put({ app: 'mail', user: 'guest', tabs: mailTabs })).status, 403, 'not for an app the login may not use');
+        assert.deepEqual(await read('guest'), { apps: [{ id: 'tasks', name: 'Calendar', url: 'https://calendar.example.test/', tabs: [] }] });
+        // Losing an app takes its tabs (a login's removal takes them all: ON DELETE CASCADE)
+        f.door.setApps('owner', ['tasks']);
+        f.door.setApps('owner', '*');
+        assert.deepEqual((await read('owner')).apps[0].tabs, [], 'Mail\'s tabs went when the login lost Mail');
+        assert.equal((await read('owner')).apps[1].tabs.length, 3, 'Calendar\'s stayed');
+    } finally {
+        f.close();
+    }
+});
 
 const cookiesOf = (res: Response) => res.headers.getSetCookie().map(c => c.split(';')[0]).filter(c => !c.endsWith('='));
 

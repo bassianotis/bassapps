@@ -4,15 +4,19 @@
 # The one before is kept for going back.
 #   tools/ship-pi.sh           ship this folder's committed code
 #   tools/ship-pi.sh --back    go back to the image before
+#   tools/ship-pi.sh --config-only  new settings (APPS, the address) on the running image, nothing rebuilt
 # Settings: private/install.env (start from deploy/install.env.example). It also puts the
 # `bassapps` command on the Pi (bassapps reset-passphrase, as the Forgot page says).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[ -f private/install.env ] || { echo "This installation's settings go in private/install.env: copy deploy/install.env.example there and fill it in."; exit 1; }
-. private/install.env
+# INSTALL_ENV=<file> reads other settings, and PI=docker:<container> works on a stand-in Pi there (the Tasks repo's
+# switch rehearsal: a container on this machine's Docker)
+ENV_FILE=${INSTALL_ENV:-private/install.env}
+[ -f "$ENV_FILE" ] || { echo "This installation's settings go in $ENV_FILE: copy deploy/install.env.example there and fill it in."; exit 1; }
+. "$ENV_FILE"
 : "${PI:?}" "${PI_DIR:?}" "${ACCOUNT_URL:?}" "${APPS:?}" "${TIME_ZONE:?}"
 ON_PI=$PI_DIR
-pi() { ssh -o BatchMode=yes -o ConnectTimeout=15 "$PI" "$@"; }
+case "$PI" in docker:*) pi() { docker exec -i "${PI#docker:}" bash -c "$*"; } ;; *) pi() { ssh -o BatchMode=yes -o ConnectTimeout=15 "$PI" "$@"; } ;; esac
 
 healthy() {
     for _ in $(seq 1 30); do
@@ -27,6 +31,18 @@ healthy() {
 if [ "${1:-}" = --back ]; then
     pi "docker image inspect bassapps-account:previous >/dev/null && docker tag bassapps-account:previous bassapps-account:current && cd $ON_PI/account && docker compose up -d"
     healthy && echo "Back on the image before."
+    exit
+fi
+
+# Settings only (APPS, the address, the time zone): the running image again with the new .env, nothing rebuilt, so
+# code waiting here for its own ship stays here. Backed up first, and the .env before is kept beside it.
+if [ "${1:-}" = --config-only ]; then
+    pi "docker image inspect bassapps-account:current >/dev/null" || { echo "The sign-in isn't on the Pi yet: ship it first."; exit 1; }
+    pi "docker exec bassapps-account node service/bin/backup.ts /backups/ship-\$(date +%F-%H%M)-account"
+    pi "cp -p $ON_PI/account/.env $ON_PI/account/.env.before-\$(date +%F-%H%M)"
+    printf "ACCOUNT_URL=%s\nAPPS='%s'\nTIME_ZONE=%s\n" "$ACCOUNT_URL" "$APPS" "$TIME_ZONE" | pi "cat > $ON_PI/account/.env"
+    pi "cd $ON_PI/account && docker compose up -d"
+    healthy && echo "The sign-in runs its same image with the new settings."
     exit
 fi
 

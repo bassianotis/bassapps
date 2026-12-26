@@ -13,7 +13,8 @@
     "pages": "vite",
     "build": "vite build",
     "test": "node --test \"service/test/**/*.test.ts\"",
-    "typecheck": "tsc -p service && tsc -p ."
+    "typecheck": "tsc -p service && tsc -p .",
+    "check:shared": "node tools/check-shared.mjs"
   },
   "dependencies": {
     "bcryptjs": "3.0.3"

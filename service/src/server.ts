@@ -5,7 +5,8 @@
 //   sign-out, account, sign one computer out, sign out everywhere, change passphrase.
 // For the apps (/internal/v1, a shared secret, never from a browser; the proxy also blocks it):
 //   exchange a one-time code for the app's own token, verify a token (or say why it ended), sign
-//   a token's computer out, and the list of apps. Versioned, so apps can rely on it.
+//   a token's computer out, the list of apps, and (v2) each login's tabs for the shared rail. Versioned, so apps can
+//   rely on it.
 // Signing in, the service sends the person back to the app with a one-time code; the app
 // exchanges it and keeps its own cookie (host-only), so no other site under the same domain ever
 // sees a session cookie.
@@ -13,7 +14,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { Door, Locked, NoAccess, PassphraseError, SESSION_IDLE_MS } from './door.ts';
+import { Door, Locked, NoAccess, PassphraseError, SESSION_IDLE_MS, type RailTab } from './door.ts';
 import { computerName, shownAddress } from './computer.ts';
 
 export interface DoorApp {
@@ -201,6 +202,30 @@ export function createDoorServer(o: DoorServerOptions): http.Server {
         if (!crypto.timingSafeEqual(given, secret)) throw new HttpError(403, { error: 'forbidden' });
         const p = url.pathname;
         if (req.method === 'GET' && p === '/internal/v1/apps') return json(res, 200, { apps: o.apps, accountUrl });
+        // The shared rail (contract v2): each app keeps a login's tabs here; every app reads them all
+        if (p === '/internal/v1/rail' && req.method === 'GET') {
+            const user = url.searchParams.get('user') ?? '';
+            const rail = o.door.railOf(user);
+            if (!rail) throw new HttpError(404, { error: 'no such login' });
+            const may = o.apps.filter(a => o.door.mayUse(o.door.user(user)!.id, a.id));
+            return json(res, 200, {
+                apps: may.map(a => ({
+                    id: a.id, name: a.name, url: a.url,
+                    tabs: (rail.get(a.id) ?? []).map(t => ({ label: t.label, ...(t.title ? { title: t.title } : {}), href: `${a.url.replace(/\/+$/, '')}/${t.path}` })),
+                })),
+            });
+        }
+        if (p === '/internal/v1/rail' && req.method === 'PUT') {
+            const b = await readJson(req);
+            const tabs = railTabs(b.tabs);
+            if (typeof b.app !== 'string' || !apps.has(b.app)) throw new HttpError(400, { error: 'unknown app' });
+            if (typeof b.user !== 'string' || !b.user) throw new HttpError(400, { error: 'user required' });
+            if (!tabs) throw new HttpError(400, { error: 'tabs: a list of { path, label, title? }; a path is one plain word (a-z, 0-9, -), at most 64' });
+            const got = o.door.setRail(b.user, b.app, tabs);
+            if (got === 'no-user') throw new HttpError(404, { error: 'no such login' });
+            if (got === 'no-access') throw new HttpError(403, { error: 'that login may not use this app' });
+            return json(res, 200, { ok: true });
+        }
         const b = await readJson(req);
         if (typeof b.token !== 'string' && typeof b.code !== 'string') throw new HttpError(400, { error: 'token or code required' });
         if (p === '/internal/v1/exchange') {
@@ -253,6 +278,21 @@ export function createDoorServer(o: DoorServerOptions): http.Server {
             else res.destroy();
         }
     });
+}
+
+/** The tabs an app sends, checked: null if any is wrong, so the whole list is refused. */
+function railTabs(v: unknown): RailTab[] | null {
+    if (!Array.isArray(v) || v.length > 50) return null;
+    const out: RailTab[] = [];
+    for (const t of v) {
+        if (!t || typeof t !== 'object') return null;
+        const { path, label, title } = t as Record<string, unknown>;
+        if (typeof path !== 'string' || !/^[a-z0-9-]{1,64}$/.test(path)) return null;
+        if (typeof label !== 'string' || !label.trim() || label.length > 80) return null;
+        if (title !== undefined && title !== null && (typeof title !== 'string' || title.length > 200)) return null;
+        out.push({ path, label: label.trim(), ...(typeof title === 'string' && title ? { title } : {}) });
+    }
+    return out;
 }
 
 function json(res: http.ServerResponse, status: number, body: unknown): void {

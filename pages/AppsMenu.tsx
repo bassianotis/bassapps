@@ -2,7 +2,8 @@
  * The Bassapps apps tile and menu (sign-in-design.md §4): a 36px tile at the very top of the 48px
  * rail, with a short divider under it, in every app of the family. The menu opens to its right,
  * level with it: the wordmark and the username, the apps that exist (the current one says "Open"),
- * then Account and Sign out. Colours come from the family's tokens (tokens.css), so it sits in Mail
+ * then Account and Sign out. In an app with the shared rail (Mail, Calendar), the rail already lists the apps, so
+ * it's given none and the menu is the account's alone (owner, 2026-12-06); the Account page, with no rail, lists them. Colours come from the family's tokens (tokens.css), so it sits in Mail
  * and on the Account page alike.
  * Keys as the shared Menu has them: Enter, Space or ↓ opens it; the arrows, Home and End move; Esc
  * closes it and the focus goes back to the tile; Tab leaves it, closed. Self-contained (its own
@@ -27,11 +28,11 @@ export const Mark: React.FC<{ size?: number }> = ({ size = 16 }) => (
     </svg>
 );
 
-/** The wordmark: "bass" semibold, "apps" in secondary grey. */
+/** The wordmark: "bass" at 500, "apps" in secondary grey. */
 export const Wordmark: React.FC<{ size?: number; markSize?: number; gap?: number }> = ({ size = 18, markSize = 16, gap = 10 }) => (
     <span className="bassapps-wordmark" style={{ gap: `${gap}px` }}>
         <Mark size={markSize} />
-        <span style={{ fontSize: `${size}px`, letterSpacing: '-0.02em' }}><span style={{ fontWeight: 600 }}>bass</span><span className="bassapps-wordmark-apps">apps</span></span>
+        <span style={{ fontSize: `${size}px`, letterSpacing: '-0.02em' }}><span style={{ fontWeight: 500 }}>bass</span><span className="bassapps-wordmark-apps">apps</span></span>
     </span>
 );
 
@@ -90,7 +91,7 @@ export const AppsMenu: React.FC<{
                 ref={tile}
                 type="button"
                 className={`bassapps-tile${open ? ' bassapps-tile-open' : ''}`}
-                aria-label="Apps and account"
+                aria-label={apps.length ? 'Apps and account' : 'Account'}
                 aria-haspopup="menu"
                 aria-expanded={open}
                 onClick={() => setOpen(o => !o)}
@@ -100,7 +101,7 @@ export const AppsMenu: React.FC<{
             </button>
             <span className="bassapps-rail-divider" aria-hidden="true" />
             {open && createPortal(
-                <div ref={menu} className="bassapps-menu" role="menu" aria-label="Apps and account">
+                <div ref={menu} className="bassapps-menu" role="menu" aria-label={apps.length ? 'Apps and account' : 'Account'}>
                     <div className="bassapps-menu-head">
                         <Wordmark size={14} markSize={13} gap={8} />
                         <span className="bassapps-menu-user">{username}</span>
@@ -115,7 +116,7 @@ export const AppsMenu: React.FC<{
                             </a>
                         );
                     })}
-                    <div className="bassapps-menu-sep" role="separator" />
+                    {apps.length > 0 && <div className="bassapps-menu-sep" role="separator" />}
                     <a role="menuitem" className="bassapps-menu-item" href={accountUrl} {...here('account')}
                         onClick={e => { if (current === 'account') { e.preventDefault(); setOpen(false); } }}>
                         <UserRound size={16} aria-hidden="true" />Account
